@@ -1,5 +1,143 @@
 # Documentation - Completed Tasks
 
+## [Completed] Upgrade Dependencies: `golang.org/x/crypto` to `v0.58.1-0.20261009181718-2f1f834330b2`
+
+### Summary & Changes Made:
+- **Dependencies Upgrade**:
+  - Upgraded `golang.org/x/crypto` to patch release `v0.58.1-0.20261009181718-2f1f834330b2` in [gin/go.mod](file:///Users/xicond/Workspace/www/GuangJiApps/gin/go.mod).
+  - Executed `go mod tidy` inside Docker (`golang:1.27.4-alpine3.23`).
+- **Verification**:
+  - Binary compilation of server (`./cmd/server`) and package test harnesses (`./internal/api`, `./internal/service`) passed with 0 errors.
+
+## [Completed] Patch SQL Server 2022 Security Vulnerability (CVE-2026-116945 / KB5132747 GDR)
+
+### Summary & Changes Made:
+- **Security Vulnerability Addressed**:
+  - CVE-2026-116945: Heap-based Buffer Overflow / Remote Code Execution in Microsoft SQL Server (CVSS 9.8 Critical).
+- **Pre-Patch Backups & Fixes**:
+  - Full backups created: `guangji_pre_patch.bak`, `master_pre_patch.bak`, `msdb_pre_patch.bak` in `C:\SAFE_BACKUP`.
+  - Downloaded official Microsoft update package `SQLServer2022-KB5132747-x64.exe` (356 MB) and verified SHA-256 hash `B566F09A461AE4A563A11FF65FD6385993088437A0F3243AA114A90AF5B71A79`.
+  - Reconstructed missing registry keys that failed initial setup due to past ransomware tampering:
+    - Restored `HKLM:\SYSTEM\CurrentControlSet\Services\VSS\VssAccessControl` (`NT SERVICE\SQLWriter = 1`).
+    - Restored `HKLM:\SYSTEM\CurrentControlSet\Services\MSSQLSERVER\Performance` and `SQLSERVERAGENT\Performance` via `lodctr perf-MSSQLSERVERsqlctr.ini`.
+- **Patch Execution & Upgrade**:
+  - Installed `KB5132747` GDR package unattended (`/action=patch /instancename=MSSQLSERVER /quiet /IAcceptSQLServerLicenseTerms`).
+  - Upgrade result: **Passed (Exit code: 0)**.
+  - SQL Server upgraded from `16.0.1000.6` (RTM) to **`16.0.1220.3` (KB5132747 GDR)**.
+- **Post-Patch Performance Tuning**:
+  - Root cause of post-patch sluggishness: SQL Server restarted with cold plan cache, and `max server memory = 320 MB` had throttled the active data buffer pool down to only 35 MB (forcing physical disk read `PAGEIOLATCH_SH` on queries).
+  - Adjusted `max server memory (MB)` from `320` to `450` MB and `min server memory (MB)` to `64` MB (buffer pool expanded 4x to ~160 MB, easily caching all active tables of `guangji`).
+  - Executed `USE guangji; EXEC sp_updatestats;` to recalculate outdated statistics across all tables and indexes.
+  - Enabled `QUERY_OPTIMIZER_HOTFIXES = ON` on database `guangji` to activate SQL Server 2022 query optimization fixes.
+- **Verification & Cleanup**:
+  - Deleted installer file and extracted temp setup folders to recover disk space (Free disk: **3.74 GB**).
+  - Free Physical RAM remains stable and safe at **~386 MB** (well above the low-memory warning threshold).
+  - SQL Server CPU: **0%**.
+  - Warm endpoint response latency:
+    - `http://localhost/guangji`: **326 ms** (Status 200 OK)
+    - `http://localhost/api/ping`: **7.8 ms** (Status 200 OK)
+    - `http://localhost/ReportServer`: **66.9 ms** (Status 200 OK)
+
+---
+
+## [Completed] Infrastructure: Shared Go Build Cache Volumes Auto-Creation (docker-compose.yml)
+
+### Summary & Changes Made:
+- **Fix External Volume Not Found**:
+  - Replaced `external: true` with explicit volume names `name: go-compiler-cache` and `name: go-modules-cache` in [docker-compose.yml](file:///Users/xicond/Workspace/www/GuangJiApps/docker-compose.yml).
+  - Allows Docker Compose to automatically provision the un-prefixed cache volumes on any fresh environment without manual pre-creation, while preserving cross-project cache sharing across `GuangJiApps`, `logistic_bgs`, and `pos`.
+
+---
+
+## [Completed] Resolve SQL Server High CPU: Activate 2GB Pagefile & Clear Low-Memory Resource Monitor Loop
+
+### Summary & Changes Made:
+- **Root Cause Identified**:
+  - `sqlservr.exe` CPU pegged at 25%-35% (pegging 1 core on a 2-vCPU VM) caused by background internal thread `RESOURCE MONITOR` (Thread ID: 7048) entering an infinite memory scavenging loop due to OS physical RAM starvation (`system_memory_state_desc = 'Available physical memory is running low'`, available RAM was 87 MB).
+- **Remediation & Activation**:
+  - Lowered SSRS WorkingSet limits in `rsreportserver.config` (`WorkingSetMaximum` = 153600 KB / 150 MB, `WorkingSetMinimum` = 51200 KB / 50 MB).
+  - Executed controlled server reboot to activate the 2.048 MB physical `pagefile.sys` allocation (expanding total virtual memory to 4 GB).
+- **Verification After Reboot**:
+  - `AllocatedBaseSize` for `C:\pagefile.sys`: **2048 MB** (active).
+  - `Available Physical Memory`: increased to **270+ MB** (`system_memory_state_desc` = **"Available physical memory is high"**).
+  - `sqlservr.exe` CPU usage: dropped from **> 25% down to 0%**.
+  - Internal `RESOURCE MONITOR` thread returned to sleep (`KSOURCE_WAKEUP` / `SLEEP_TASK`).
+  - Warm endpoint response latency:
+    - `http://localhost/guangji`: **495 ms** (Status 200 OK)
+    - `http://localhost/api/ping`: **14.3 ms** (Status 200 OK)
+    - `http://localhost/ReportServer`: **240 ms** (Status 200 OK)
+
+---
+
+## [Completed] Security Hardening: Block All Outbound Connections from SQL Server (`sqlservr.exe`)
+
+### Summary & Changes Made:
+- **Created Outbound Firewall Block Rule**:
+  - Rule Name: `Block Outbound MSSQL`
+  - Direction: `Outbound`
+  - Action: `Block`
+  - Program: `C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Binn\sqlservr.exe`
+  - Purpose: Completely prevents SQL Server from initiating any outbound TCP/UDP connections to external Internet/C2 servers or downloading remote payloads (defense-in-depth against malware like `Win64/CoinMiner.PR` and ransomware).
+- **Verification**:
+  - `http://localhost/guangji`: **Status 200 OK** (569 ms).
+  - `http://localhost/api/ping`: **Status 200 OK** (13.8 ms).
+  - `http://localhost/ReportServer`: **Status 200 OK** (632 ms).
+  - Normal inbound queries and reporting functionality unaffected due to stateful connection handling.
+
+---
+
+## [Completed] Memory Optimization: Expand Pagefile & Disable Redundant Services
+
+### Summary & Changes Made:
+- **Expanded Pagefile (Virtual Memory)**:
+  - Configured Pagefile from 768 MB to **2.048 MB Initial / 3.072 MB Maximum** in `Win32_PageFileSetting` and Registry `HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PagingFiles`.
+  - Takes full active disk allocation on next OS reboot to eliminate commit pressure and permit smooth background working-set paging.
+- **Disabled Windows Services**:
+  - `TabletInputService` (Touch Keyboard & Handwriting Panel): set to `Disabled`.
+  - `TrkWks` (Distributed Link Tracking Client): stopped and set to `Disabled`.
+  - `CertPropSvc` (Certificate Propagation): stopped and set to `Disabled`.
+- **Terminated Redundant Background UI Process**:
+  - `TextInputHost.exe` terminated (freed ~45 MB RAM).
+  - `StartMenuExperienceHost.exe` memory footprint trimmed from 38 MB to 1.5 MB.
+
+---
+
+## [Completed] Eradicate SQL Server CLR CoinMiner & Backdoor Persistence (`SystemAsap` / `Win64/CoinMiner.PR`)
+
+### Summary & Changes Made:
+- **Root Cause Discovered (via ESET Detection on SQL Server Restart)**:
+  - Attackers had planted a **Startup Stored Procedure** (`SystemAsapAutoStart`), **8 UNSAFE CLR Assemblies** (`CLR_module`, `CLR_module_full`, `SystemAsapSqlClr`, `NoFiles`, `sqlcrlv2`, `evilclr`, `sqlcrlv4`, `SqlClr`), **payload storage tables** (`SystemAsapNativePayload`, `SystemAsapNativeConfig`, `spt_monitor_cfg`), and **backdoor procedures/functions** (`sp_RemoteShell`, `runcmd`, `downloadrun`, `ClrExec`, `ClrModule`, `ExecJobTwo`, `ExecCommand`, `ExecJob4`, etc.) directly inside the `master` database.
+  - On every SQL Server startup, `SystemAsapAutoStart` extracted the `Win64/CoinMiner.PR` DLL (`SystemAsap.dll`) from `master` onto disk and loaded it into `sqlservr.exe`.
+- **Remediation & Hardening**:
+  - Dropped all malicious stored procedures, scalar functions, payload tables, and all 8 UNSAFE CLR assemblies from `master`.
+  - Locked down SQL Server dangerous features: `clr enabled = 0`, `clr strict security = 1`, `Ole Automation Procedures = 0`, `xp_cmdshell = 0`.
+  - Deleted `SystemAsap` directories from `C:\Windows\ServiceProfiles\MSSQLSERVER\AppData\Local\Temp\SystemAsap` and `C:\Users\Public\SystemAsap`.
+  - Verified `msdb.dbo.sysjobs` and `sys.server_triggers` contain no malicious entries.
+  - Restarted `MSSQLSERVER` to unload the old CLR AppDomain from RAM.
+- **Verification**:
+  - Confirmed clean SQL Server startup in `ERRORLOG` with zero `SystemAsap` or CLR entries.
+  - `http://localhost/guangji`, `http://localhost/api/ping`, and `http://localhost/ReportServer`: all **Status 200 OK**.
+
+---
+
+## [Completed] Optimize Server Memory Usage (Services, SQL Server 512MB Cap, SSRS WorkingSetMaximum)
+
+### Summary & Changes Made:
+- **Disabled & Stopped Non-Essential Windows Services**:
+  - `SysMain`, `ShellHWDetection`, `RemoteRegistry` stopped and set to `Disabled`.
+  - Per-user services `CDPUserSvc` and `WpnUserService` stopped and disabled permanently via registry (`Start = 4`).
+- **SQL Server Memory Tuning**:
+  - Lowered `max server memory (MB)` from `768` to `512` MB (with `min server memory (MB)` kept at `256` MB) to leave adequate OS/SSRS headroom on the 2 GB RAM VM.
+- **SSRS Memory Cap**:
+  - Backed up `C:\Program Files\Microsoft SQL Server Reporting Services\SSRS\ReportServer\rsreportserver.config` to `.bak`.
+  - Added `<WorkingSetMaximum>307200</WorkingSetMaximum>` (300 MB) and `<WorkingSetMinimum>102400</WorkingSetMinimum>` (100 MB) and restarted `SQLServerReportingServices`.
+- **Verification**:
+  - `http://localhost/guangji`: **Status 200** in **85 ms** (baseline: 233 ms).
+  - `http://localhost/api/ping`: **Status 200** in **15 ms** (baseline: 17 ms).
+  - `http://localhost/ReportServer`: **Status 200** in **42 ms** (baseline: 75 ms).
+
+---
+
 ## [Completed] Dependency Upgrade: golang.org/x/net to v0.62.0 (gin/go.mod)
 
 ### Summary & Changes Made:
@@ -590,7 +728,7 @@
 
 ### Summary & Changes Made:
 - **Comprehensive Project Overview**: Created top-level [`README.md`](./README.md) introducing the GuangJiApps enterprise platform, explaining the migration from the legacy .NET Framework / SSRS monolith (`GuangJiAppsNew`) to Gin-Gonic (Go) and Vue 3 + TypeScript.
-- **Architecture & Tech Stack Breakdown**: Documented technology choices across backend (Go 1.25+, Gin-Gonic, GORM, Redis, Validator v10, Excelize), frontend (Vue 3, TypeScript 5, Element Plus, Pinia, Vite, Workbox PWA), database (MSSQL Server 2022, Redis), and quality assurance tools (k6, Semgrep, Postman).
+- **Architecture & Tech Stack Breakdown**: Documented technology choices across backend (Go 1.26+, Gin-Gonic, GORM, Redis, Validator v10, Excelize), frontend (Vue 3, TypeScript 5, Element Plus, Pinia, Vite, Workbox PWA), database (MSSQL Server 2022, Redis), and quality assurance tools (k6, Semgrep, Postman).
 - **Directory Structure & Component Mapping**: Outlined repository tree mapping `gin/`, `vue/`, `backup/`, and Docker services.
 - **Step-by-Step Quickstart**: Provided local running instructions via Docker Compose (`docker compose up -d`), independent host commands for Go backend and Vue frontend, environment configurations (`.env`), and Windows IIS cross-compilation (`docker compose --profile build run --rm gin-build`).
 - **Coding Style & Development Standards**: Embedded core engineering guidelines covering GC minimization (`sync.Pool`, slice pre-allocation, runtime tuning with `GOGC`/`GOMEMLIMIT`), concurrent GORM connection pooling, form submission disabling with `finally` blocks, strict TypeScript usage, Postman collection synchronization, and documentation rules.

@@ -26,7 +26,7 @@ services:
       /bin/sh -c "python ./export_to_sql.py"
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: redis_app
     ports:
       - "6379:6379"
@@ -47,6 +47,8 @@ services:
       - REFRESH_SECRET=/app/certs/dev-private-key.pem
       # - DATABASE_DSN=sqlserver://sa:YourStrong@Passw0rd123@mssql:1433?database=master
       - REDIS_ADDR=redis:6379
+      - REPORT_USERNAME=administrator
+      - REPORT_PASSWORD=Hery.senjaya123
     volumes:
       - ./gin/certs:/app/certs:ro
       - go-compiler-cache:/go-cache
@@ -63,7 +65,7 @@ services:
 
   gin-build:
     profiles: [ "build" ]
-    image: golang:1.27.3-alpine3.24
+    image: golang:1.27.4-alpine3.23
     container_name: gin_build
     working_dir: /src
     environment:
@@ -158,5 +160,7 @@ services:
 
 volumes:
   go-compiler-cache:
+    name: go-compiler-cache
   go-modules-cache:
+    name: go-modules-cache
   mssql_data:

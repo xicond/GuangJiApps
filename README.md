@@ -63,7 +63,7 @@ GuangJi Apps manages organizational data, liturgical events, classes, and contri
 
 | Layer | Technologies |
 |---|---|
-| **Backend API** | [Go 1.25+](https://go.dev/), [Gin-Gonic](https://gin-gonic.com/), [GORM](https://gorm.io/) (SQL Server driver), [Redis](https://redis.io/) (v9 client), [go-playground/validator/v10](https://github.com/go-playground/validator), [Excelize](https://qax-os.github.io/excelize/) |
+| **Backend API** | [Go 1.26+](https://go.dev/), [Gin-Gonic](https://gin-gonic.com/), [GORM](https://gorm.io/) (SQL Server driver), [Redis](https://redis.io/) (v9 client), [go-playground/validator/v10](https://github.com/go-playground/validator), [Excelize](https://qax-os.github.io/excelize/) |
 | **Frontend Web** | [Vue 3](https://vuejs.org/) (Composition API, `<script setup>`), [TypeScript 5](https://www.typescriptlang.org/), [Element Plus](https://element-plus.org/), [Pinia](https://pinia.vuejs.org/), [Vue Router](https://router.vuejs.org/), [Vite 6](https://vite.dev/), [Day.js](https://day.js.org/) |
 | **PWA / Offline** | [Vite-Plugin-PWA](https://vite-pwa-org.netlify.app/), [Workbox](https://developer.chrome.com/docs/workbox), Custom Service Worker Caching Strategies |
 | **Database & Cache** | [Microsoft SQL Server 2022](https://www.microsoft.com/en-us/sql-server/sql-server-2022) (`mssql_server`), [Redis 7 Alpine](https://hub.docker.com/_/redis) (`redis_app`) |
